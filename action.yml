@@ -6,6 +6,18 @@ branding:
   color: blue
 
 inputs:
+  mode:
+    description: Use diagnose for failure analysis or suite-summary for local reporter counts.
+    required: false
+    default: diagnose
+  suite:
+    description: Stable suite identifier, required in suite-summary mode.
+    required: false
+    default: ""
+  shard:
+    description: Stable job or shard identifier within the suite.
+    required: false
+    default: "1"
   kwikqa-token:
     description: >-
       A KwikQA CI token, from a secret. Create one at https://kwikqa.com/dashboard/account/.
@@ -53,17 +65,17 @@ inputs:
     required: false
     default: ""
   upload-report:
-    description: "`true` keeps the failure report as an artifact of the run."
+    description: "`true` keeps the generated file as an artifact of the run."
     required: false
     default: "true"
   artifact-name:
-    description: The report artifact's name. Give each job of a matrix its own.
+    description: Override the generated artifact's name. Give each job of a matrix its own.
     required: false
-    default: kwikqa-report
+    default: ""
   version:
     description: The kwikqa version to run. Each release of this Action names the one it was tested with.
     required: false
-    default: 0.10.1
+    default: 0.11.0-rc.1
 
 runs:
   using: composite
@@ -77,8 +89,13 @@ runs:
       shell: bash
       env:
         KQA_ACTION_VERSION: ${{ inputs.version }}
+        KQA_ACTION_MODE: ${{ inputs.mode }}
       run: |
         set -uo pipefail
+        if [[ "$KQA_ACTION_MODE" != "diagnose" && "$KQA_ACTION_MODE" != "suite-summary" ]]; then
+          echo "::error title=KwikQA::mode must be diagnose or suite-summary"
+          exit 2
+        fi
         range="$(npm view "kwikqa@$KQA_ACTION_VERSION" engines.node 2>/dev/null || true)"
         supported="$(node -e '
           const [range, version] = process.argv.slice(1);
@@ -98,7 +115,7 @@ runs:
         echo "supported=$supported" >> "$GITHUB_OUTPUT"
 
     - name: Set up a Node.js KwikQA supports
-      if: ${{ !cancelled() && steps.node.outputs.supported != 'true' }}
+      if: ${{ !cancelled() && steps.node.outcome == 'success' && steps.node.outputs.supported != 'true' }}
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: 24
@@ -108,7 +125,7 @@ runs:
     # The calling step usually runs `if: failure()`, so these steps run unless the job was
     # cancelled. Inputs reach the script only through the environment, never as script text.
     - name: Analyze the run with KwikQA
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.node.outcome == 'success' && inputs.mode == 'diagnose' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -135,9 +152,40 @@ runs:
         npx --yes "kwikqa@$KQA_ACTION_VERSION" "${args[@]}"
 
     - name: Keep the failure report
-      if: ${{ !cancelled() && inputs.upload-report == 'true' }}
+      if: ${{ !cancelled() && inputs.mode == 'diagnose' && inputs.upload-report == 'true' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: ${{ inputs.artifact-name }}
+        name: ${{ inputs.artifact-name || 'kwikqa-report' }}
         path: ${{ inputs.working-directory }}/${{ inputs.output }}
         if-no-files-found: ignore
+
+    - name: Summarize the suite on the runner
+      id: suite-summary
+      if: ${{ !cancelled() && steps.node.outcome == 'success' && inputs.mode == 'suite-summary' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        KQA_ACTION_VERSION: ${{ inputs.version }}
+        KQA_ACTION_REPORT: ${{ inputs.report }}
+        KQA_ACTION_FRAMEWORK: ${{ inputs.framework }}
+        KQA_ACTION_SUITE: ${{ inputs.suite }}
+        KQA_ACTION_SHARD: ${{ inputs.shard }}
+        KQA_ACTION_SUMMARY: ${{ runner.temp }}/kwikqa-suite-summaries/${{ github.run_attempt }}/${{ inputs.suite }}/${{ inputs.shard }}/suite-summary.json
+      run: |
+        set -euo pipefail
+        if ! [[ "$KQA_ACTION_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+          echo "::error title=KwikQA::version must be an exact version that includes kwikqa summarize"
+          exit 2
+        fi
+        args=(summarize --suite "$KQA_ACTION_SUITE" --shard "$KQA_ACTION_SHARD" --output "$KQA_ACTION_SUMMARY")
+        if [[ -n "$KQA_ACTION_REPORT" ]]; then args+=(--report "$KQA_ACTION_REPORT"); fi
+        if [[ -n "$KQA_ACTION_FRAMEWORK" ]]; then args+=(--framework "$KQA_ACTION_FRAMEWORK"); fi
+        npx --yes "kwikqa@$KQA_ACTION_VERSION" "${args[@]}"
+
+    - name: Keep the suite summary
+      if: ${{ !cancelled() && steps.suite-summary.outcome == 'success' && inputs.upload-report == 'true' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name || format('kwikqa-summary-{0}-{1}@{2}', github.run_attempt, inputs.suite, inputs.shard) }}
+        path: ${{ runner.temp }}/kwikqa-suite-summaries/${{ github.run_attempt }}/${{ inputs.suite }}/${{ inputs.shard }}/suite-summary.json
+        if-no-files-found: warn
