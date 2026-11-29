@@ -51,10 +51,40 @@ use: { trace: "retain-on-failure" },
 Setup for Cypress, WebdriverIO, and JUnit reports from Maven, Gradle, or pytest, and every other
 report format KwikQA reads, is in the [KwikQA guide](https://kwikqa.com/docs/).
 
+## Count every participating suite
+
+Run a second invocation after the test command with `if: ${{ !cancelled() }}` and
+`mode: suite-summary`. Keep the diagnosis invocation on `if: failure()` and place it before
+the summary step. Use the same reporter file for both steps. The Action uses its pinned CLI
+version unless you set the `version` input.
+
+```yaml
+      - name: Measure the browser suite
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: kwikqa/action@v1
+        with:
+          mode: suite-summary
+          suite: browser
+          shard: ${{ matrix.shard }}
+          report: test-results/kwikqa-report.json
+```
+
+Use `shard: "1"` for an unsharded suite. Summary mode needs no KwikQA credentials, model calls,
+or pull-request permissions. It records reporter counts and coverage in
+`$RUNNER_TEMP/kwikqa-suite-summaries/<attempt>/<suite>/<shard>/suite-summary.json`.
+By default GitHub keeps it as `kwikqa-summary-<attempt>-<suite>@<shard>`. After the workflow
+finishes, pass the expected shards, their CI conclusions, and the downloaded summaries to
+`kwikqa summarize --manifest <path>`. A canceled job can have no artifact. Keep its expected
+shard and CI conclusion in the manifest.
+
 ## Inputs
 
 | Input | Default | What it does |
 | --- | --- | --- |
+| `mode` | `diagnose` | Use `suite-summary` for runner-local reporter counts. |
+| `suite` | none | Stable ID for the participating suite. Required in summary mode. |
+| `shard` | `1` | Stable ID for the job or shard within the suite. |
 | `kwikqa-token` | none | A KwikQA CI token, from a secret. Create one at https://kwikqa.com/dashboard/account/. Without it, the run is analyzed locally and isn't diagnosed. |
 | `github-token` | `github.token` | Writes the pull-request comment. The job needs `pull-requests: write`. |
 | `report` | found | The test report, a file or a directory. |
@@ -65,8 +95,8 @@ report format KwikQA reads, is in the [KwikQA guide](https://kwikqa.com/docs/).
 | `notify` | `on-failure` | When to post to Slack and Teams: `on-failure` or `always`. |
 | `slack-webhook-url` | none | A Slack incoming webhook's URL, from a secret. |
 | `teams-webhook-url` | none | A Teams Workflows webhook's URL, from a secret. |
-| `upload-report` | `true` | Keep the failure report as an artifact of the run. |
-| `artifact-name` | `kwikqa-report` | The report artifact's name. Give each job of a matrix its own. |
+| `upload-report` | `true` | Keep the generated file as an artifact of the run. |
+| `artifact-name` | by mode | Override `kwikqa-report` or `kwikqa-summary-<attempt>-<suite>@<shard>`. Give each job of a matrix its own name. |
 | `version` | pinned | The kwikqa version to run. Each release of this Action names the one it was tested with. |
 
 ## Pull requests from forks
@@ -112,8 +142,9 @@ webhook, and never prints one.
 
 ## Without the Action
 
-The Action runs `npx kwikqa ci`, then uploads the report. Running those two steps yourself does the
-same thing: see the [KwikQA guide](https://kwikqa.com/docs/).
+The Action runs `npx kwikqa ci` in diagnosis mode and `npx kwikqa summarize` in suite-summary
+mode. Upload the generated artifact as a separate CI step when running either command directly.
+See the [KwikQA guide](https://kwikqa.com/docs/).
 
 ## License
 

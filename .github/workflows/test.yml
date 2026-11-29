@@ -5,6 +5,11 @@ name: Test
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      summary_cli_version:
+        description: Exact npm candidate version with kwikqa summarize
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -58,3 +63,45 @@ jobs:
           working-directory: test/playwright
           report: report.json
           artifact-name: kwikqa-report-failed-job
+
+  suite-summary:
+    name: Runner-local summaries with the candidate CLI
+    if: github.event_name == 'workflow_dispatch' && inputs.summary_cli_version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Point the recorded run at this checkout
+        run: python3 test/prepare-run.py test/playwright
+      - uses: ./
+        with:
+          mode: suite-summary
+          version: ${{ inputs.summary_cli_version }}
+          working-directory: test/playwright
+          suite: browser
+          shard: "1"
+          report: report.json
+      - uses: ./
+        with:
+          mode: suite-summary
+          version: ${{ inputs.summary_cli_version }}
+          working-directory: test/playwright
+          suite: browser
+          shard: "2"
+          report: absent.json
+      - name: Check counts and missing-report coverage
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { existsSync, readFileSync } from "node:fs";
+          import { join } from "node:path";
+          const root = join(process.env.RUNNER_TEMP, "kwikqa-suite-summaries",
+            process.env.GITHUB_RUN_ATTEMPT, "browser");
+          const report = (shard) => JSON.parse(readFileSync(join(root, shard, "suite-summary.json")));
+          assert.equal(report("1").report.status, "complete");
+          assert.equal(report("1").report.counts.failed, 5);
+          assert.equal(report("2").report.status, "missing");
+          assert.equal(report("2").report.counts, null);
+          assert.equal(existsSync("test/playwright/kwikqa-report.html"), false);
+          JS
