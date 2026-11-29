@@ -55,8 +55,8 @@ report format KwikQA reads, is in the [KwikQA guide](https://kwikqa.com/docs/).
 
 Run a second invocation after the test command with `if: ${{ !cancelled() }}` and
 `mode: suite-summary`. Keep the diagnosis invocation on `if: failure()` and place it before
-the summary step. Use the same reporter file for both steps. Supply an exact CLI version that
-includes `kwikqa summarize`.
+the summary step. Use the same reporter file for both steps. The Action uses its pinned CLI
+version unless you set the `version` input.
 
 ```yaml
       - name: Measure the browser suite
@@ -65,7 +65,6 @@ includes `kwikqa summarize`.
         uses: kwikqa/action@v1
         with:
           mode: suite-summary
-          version: ${{ vars.KWIKQA_SUMMARY_CLI_VERSION }}
           suite: browser
           shard: ${{ matrix.shard }}
           report: test-results/kwikqa-report.json
