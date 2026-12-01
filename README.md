@@ -41,6 +41,26 @@ jobs:
           kwikqa-token: ${{ secrets.KWIKQA_TOKEN }}
 ```
 
+### Without a stored KwikQA token
+
+An organization admin can bind the workflow to a team on the KwikQA dashboard, under
+Organization → CI tokens → **GitHub Actions without a stored token**. A binding names the
+repository, the workflow file on a protected branch, and optionally same-repository pull requests
+into that branch. Pass the binding's policy ID instead of a token. The job needs `id-token: write`:
+KwikQA exchanges the job's GitHub identity for a credential that lasts ten minutes and renews it
+while the job runs. Nothing is stored in the repository's secrets, and a fork's pull request never
+gets a credential.
+
+```yaml
+      - if: failure()
+        uses: kwikqa/action@v1
+        with:
+          kwikqa-workload-policy: cip_0123456789abcdef01234567 # the binding's ID, not a secret
+```
+
+The binding covers diagnosis, result counts, and shard deduplication. It needs an Enterprise
+contract or a hosted organization CI plan.
+
 Playwright needs its JSON reporter, which KwikQA reads:
 
 ```ts
@@ -86,6 +106,7 @@ shard and CI conclusion in the manifest.
 | `suite` | none | Stable ID for the participating suite. Required in summary mode. |
 | `shard` | `1` | Stable ID for the job or shard within the suite. |
 | `kwikqa-token` | none | A KwikQA CI token, from a secret. Create one at https://kwikqa.com/dashboard/account/. Without it, the run is analyzed locally and isn't diagnosed. |
+| `kwikqa-workload-policy` | none | Instead of `kwikqa-token`, a workflow binding's policy ID from the dashboard's CI tokens page. The job needs `id-token: write`. `kwikqa-token` wins when both are set. |
 | `github-token` | `github.token` | Writes the pull-request comment. The job needs `pull-requests: write`. |
 | `report` | found | The test report, a file or a directory. |
 | `framework` | none | For a JUnit report, the framework that wrote it: `playwright`, `cypress`, or `webdriverio`. |
