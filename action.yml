@@ -24,6 +24,13 @@ inputs:
       Without it, the run is analyzed locally, and the summary says it wasn't diagnosed.
     required: false
     default: ""
+  kwikqa-workload-policy:
+    description: >-
+      Instead of kwikqa-token, the policy ID of a workflow binding from the dashboard's CI tokens
+      page. The job needs `permissions: id-token: write`; KwikQA exchanges its GitHub identity for
+      a short-lived credential. The ID isn't a secret. kwikqa-token wins when both are set.
+    required: false
+    default: ""
   github-token:
     description: >-
       The token that writes the pull-request comment. The job needs `pull-requests: write`.
@@ -130,6 +137,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         KWIKQA_TOKEN: ${{ inputs.kwikqa-token }}
+        KWIKQA_WORKLOAD_POLICY: ${{ inputs.kwikqa-workload-policy }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         KWIKQA_SLACK_WEBHOOK_URL: ${{ inputs.slack-webhook-url }}
         KWIKQA_TEAMS_WEBHOOK_URL: ${{ inputs.teams-webhook-url }}
