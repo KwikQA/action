@@ -1,0 +1,67 @@
+name: Workload staging qualification
+
+# Temporary (2026-12-01): qualifies CI workload credentials against staging with the KwikQA CLI
+# release candidate and this branch's Action, with no stored KwikQA token. Removed afterwards.
+on:
+  push:
+    branches: [verify-workload-staging-20261201]
+  pull_request:
+    branches: [verify-workload-staging-20261201]
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+env:
+  KWIKQA_API_URL: https://staging.kwikqa.com
+
+jobs:
+  diagnose:
+    name: Diagnose with a workflow binding
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Point the recorded run at this checkout
+        run: python3 test/prepare-run.py test/playwright
+      - id: tests
+        name: Stand in for the tests, which failed
+        run: exit 1
+        continue-on-error: true
+      - if: steps.tests.outcome == 'failure'
+        uses: ./
+        with:
+          working-directory: test/playwright
+          report: report.json
+          version: 0.14.0-rc.1
+          kwikqa-workload-policy: ${{ fromJSON(vars.KWIKQA_WORKLOAD_QUALIFY).approved }}
+          upload-report: "false"
+      - name: Check the run was diagnosed by the service
+        run: |
+          grep -q '<meta name="kwikqa-report"' test/playwright/kwikqa-report.html
+          if grep -q "Local analysis: no model was asked." test/playwright/kwikqa-report.html; then
+            echo "::error::The run was analyzed locally, not diagnosed through the workload credential."
+            exit 1
+          fi
+          echo "Diagnosed through the workload credential."
+
+  foreign:
+    name: Refuse a binding for another repository
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Exchange with the foreign repository's binding
+        env:
+          KWIKQA_WORKLOAD_POLICY: ${{ fromJSON(vars.KWIKQA_WORKLOAD_QUALIFY).foreign }}
+        run: |
+          set +e
+          output="$(npx --yes kwikqa@0.14.0-rc.1 status 2>&1)"
+          code=$?
+          set -e
+          echo "$output"
+          test "$code" -ne 0
+          grep -q "could not verify this GitHub Actions job" <<< "$output"
+          echo "The foreign repository's binding was refused."
