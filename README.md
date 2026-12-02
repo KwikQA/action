@@ -78,6 +78,12 @@ Run a second invocation after the test command with `if: ${{ !cancelled() }}` an
 the summary step. Use the same reporter file for both steps. The Action uses its pinned CLI
 version unless you set the `version` input.
 
+To find flaky Playwright tests, set `flake-environment` to a stable ID for the runner and
+browser setup. The summary then also records each test that passed on a retry, at the
+checked-out commit. Keep each run's manifest and summaries, and run
+`npx kwikqa flakes runs/*/manifest.json`. A test is recurrent after it passes on a retry in two
+separate complete runs of the same commit and environment within 30 days.
+
 ```yaml
       - name: Measure the browser suite
         if: ${{ !cancelled() }}
@@ -105,6 +111,7 @@ shard and CI conclusion in the manifest.
 | `mode` | `diagnose` | Use `suite-summary` for runner-local reporter counts. |
 | `suite` | none | Stable ID for the participating suite. Required in summary mode. |
 | `shard` | `1` | Stable ID for the job or shard within the suite. |
+| `flake-environment` | none | In summary mode, a stable ID for the runner and browser setup, such as `linux-chromium`. When set, the summary also records Playwright retry passes at the checked-out commit, for `kwikqa flakes`. |
 | `kwikqa-token` | none | A KwikQA CI token, from a secret. Create one at https://kwikqa.com/dashboard/account/. Without it, the run is analyzed locally and isn't diagnosed. |
 | `kwikqa-workload-policy` | none | Instead of `kwikqa-token`, a workflow binding's policy ID from the dashboard's CI tokens page. The job needs `id-token: write`. `kwikqa-token` wins when both are set. |
 | `github-token` | `github.token` | Writes the pull-request comment. The job needs `pull-requests: write`. |

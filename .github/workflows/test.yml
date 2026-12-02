@@ -82,6 +82,7 @@ jobs:
           suite: browser
           shard: "1"
           report: report.json
+          flake-environment: linux-chromium
       - uses: ./
         with:
           mode: suite-summary
@@ -100,6 +101,11 @@ jobs:
             process.env.GITHUB_RUN_ATTEMPT, "browser");
           const report = (shard) => JSON.parse(readFileSync(join(root, shard, "suite-summary.json")));
           assert.equal(report("1").report.status, "complete");
+          // flake-environment records retry history at the checked-out commit (schema 2).
+          assert.equal(report("1").schemaVersion, 2);
+          assert.equal(report("1").flakeHistory.environment, "linux-chromium");
+          assert.match(report("1").flakeHistory.revision, /^[0-9a-f]{40}$/);
+          assert.equal(report("2").schemaVersion, 1);
           assert.equal(report("1").report.counts.failed, 5);
           assert.equal(report("2").report.status, "missing");
           assert.equal(report("2").report.counts, null);
